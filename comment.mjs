@@ -1,0 +1,33 @@
+import { readFile } from "node:fs/promises";
+
+const marker = "<!-- fetchsandbox-receipt -->";
+const safeName = name => {
+  const text = String(name).slice(0, 100);
+  return /fsk_|sk_|whsec_|Bearer\s|postgres(?:ql)?:\/\//i.test(text) ? "Redacted invariant" : text.replace(/[^\w .-]/g, " ");
+};
+
+export function receiptLinks(result) {
+  return [...new Set((Array.isArray(result.receipts) ? result.receipts : []).map(r => r?.receipt_url)
+    .filter(url => typeof url === "string" && /^https:\/\/fetchsandbox\.com\/runs\/[\w-]+\?flow=run_[\w-]+$/.test(url)))];
+}
+
+export async function comment({ github, context, file }) {
+  if (context.eventName !== "pull_request" ||
+      context.payload.pull_request?.head?.repo?.full_name !== context.payload.repository?.full_name) {
+    throw new Error("PR commenting requires a same-repository pull_request");
+  }
+  const result = JSON.parse(await readFile(file, "utf8"));
+  const links = receiptLinks(result);
+  if (!links.length) throw new Error("No signed-out receipt URL was returned");
+  const body = [marker, "### FetchSandbox CI verification", "",
+    `Result: ${result.setupFailure ? "Incomplete" : result.passed === true ? "Passed" : "Failed"}`, "",
+    "| Invariant | Result |", "| --- | --- |",
+    ...(Array.isArray(result.invariants) ? result.invariants.slice(0, 100) : []).map(
+      item => `| ${safeName(item.name)} | ${item.passed === true ? "Passed" : "Failed"} |`),
+    "", ...links.map(url => `- [Signed-out proof receipt](${url})`)].join("\n");
+  const params = { ...context.repo, issue_number: context.issue.number };
+  const existing = await github.paginate(github.rest.issues.listComments, params);
+  const own = existing.find(row => row.user?.login === "github-actions[bot]" && row.body?.startsWith(marker));
+  if (own) await github.rest.issues.updateComment({ ...context.repo, comment_id: own.id, body });
+  else await github.rest.issues.createComment({ ...params, body });
+}

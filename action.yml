@@ -1,0 +1,89 @@
+name: FetchSandbox Release Gate
+description: Run pre-merge behavior checks and attach a durable state receipt
+branding:
+  icon: check-circle
+  color: green
+inputs:
+  api-key:
+    description: FetchSandbox account API key from a repository secret
+    required: true
+  config:
+    description: Path to the FetchSandbox YAML config
+    default: fetchsandbox.yml
+  mode:
+    description: app-verify, agent-gate, or both
+    default: app-verify
+  fail-on-error:
+    description: Fail the step on failed checks when true
+    default: 'false'
+  comment-pr:
+    description: Upsert the action's sticky receipt comment on a trusted pull request
+    default: 'true'
+outputs:
+  passed:
+    description: Whether all configured checks passed and a receipt was saved
+    value: ${{ steps.verify.outputs.passed }}
+  receipt-url:
+    description: First signed-out receipt URL when available
+    value: ${{ steps.verify.outputs.receipt_url }}
+runs:
+  using: composite
+  steps:
+    - name: Validate inputs and pull request boundary
+      shell: bash
+      env:
+        MODE: ${{ inputs.mode }}
+        STRICT: ${{ inputs.fail-on-error }}
+        COMMENT: ${{ inputs.comment-pr }}
+        HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        FETCHSANDBOX_API_KEY: ${{ inputs.api-key }}
+      run: |
+        set -euo pipefail
+        test "$GITHUB_EVENT_NAME" = pull_request
+        test "$HEAD_REPO" = "$GITHUB_REPOSITORY"
+        case "$MODE" in app-verify|agent-gate|both) ;; *) exit 2 ;; esac
+        case "$STRICT" in true|false) ;; *) exit 2 ;; esac
+        case "$COMMENT" in true|false) ;; *) exit 2 ;; esac
+        [[ "$FETCHSANDBOX_API_KEY" =~ ^fsk_[A-Za-z0-9_-]+$ ]]
+        echo "::add-mask::$FETCHSANDBOX_API_KEY"
+    - uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+    - name: Verify and save result
+      id: verify
+      shell: bash
+      env:
+        FETCHSANDBOX_API_KEY: ${{ inputs.api-key }}
+        VERIFY_CONFIG: ${{ inputs.config }}
+        MODE: ${{ inputs.mode }}
+        STRICT: ${{ inputs.fail-on-error }}
+        FETCHSANDBOX_PR_NUMBER: ${{ github.event.pull_request.number }}
+        FETCHSANDBOX_COMMIT_SHA: ${{ github.event.pull_request.head.sha }}
+      run: |
+        set -euo pipefail
+        umask 077
+        result="$(mktemp "$RUNNER_TEMP/fetchsandbox-result.XXXXXX")"
+        exit_code=0
+        mode=(--advisory)
+        if [[ "$STRICT" == true ]]; then mode=(--strict); fi
+        npx --yes fetchsandbox@0.5.0 verify --config "$VERIFY_CONFIG" --mode "$MODE" "${mode[@]}" --json --github-summary >"$result" || exit_code=$?
+        if [[ ! -s "$result" ]]; then printf '{"setupFailure":true,"passed":false,"receipts":[],"invariants":[]}\n' >"$result"; fi
+        node "$GITHUB_ACTION_PATH/read-result.mjs" "$result" "$exit_code" >>"$GITHUB_OUTPUT"
+    - name: Upsert PR receipt comment
+      if: inputs.comment-pr == 'true' && steps.verify.outputs.receipt_url != ''
+      uses: actions/github-script@v7
+      env:
+        FETCHSANDBOX_RESULT: ${{ steps.verify.outputs.result_file }}
+        FETCHSANDBOX_ACTION_PATH: ${{ github.action_path }}
+      with:
+        script: |
+          const { pathToFileURL } = require("node:url");
+          const { join } = require("node:path");
+          const { comment } = await import(pathToFileURL(join(process.env.FETCHSANDBOX_ACTION_PATH, "comment.mjs")));
+          await comment({ github, context, file: process.env.FETCHSANDBOX_RESULT });
+    - name: Apply configured gate status
+      if: always() && steps.verify.outputs.exit_code != ''
+      shell: bash
+      env:
+        VERIFY_EXIT: ${{ steps.verify.outputs.exit_code }}
+      run: exit "$VERIFY_EXIT"
