@@ -9,7 +9,7 @@ const safeName = name => {
 export function safeDetail(detail) {
   if (typeof detail !== "string") return "";
   return detail.replace(/\x1b\[[0-?]*[ -/]*[@-~]|[\x00-\x08\x0b-\x0c\x0e-\x1f\x7f]/g, "")
-    .replace(/Bearer\s+\S+|postgres(?:ql)?:\/\/\S+|\b(?:fsk_|sk_(?:live|test)_|whsec_|gh[pousr]_|github_pat_)[A-Za-z0-9_-]+/gi, "[redacted]")
+    .replace(/Bearer\s+\S+|postgres(?:ql)?:\/\/\S+|(?:fsk_|sk_(?:live|test)_|whsec_|gh[pousr]_|github_pat_)[A-Za-z0-9_-]+/gi, "[redacted]")
     .replace(/[|\r\n]+/g, " ")
     .trim().slice(0, 120)
     .replace(/[&<>@\[\]!`\\]/g, char => `&#${char.charCodeAt(0)};`);

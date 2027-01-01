@@ -44,7 +44,10 @@ runs:
       run: |
         set -euo pipefail
         case "$GITHUB_EVENT_NAME" in
-          pull_request) test -n "$GITHUB_REPOSITORY" && test "$HEAD_REPO" = "$GITHUB_REPOSITORY" ;;
+          pull_request)
+            test -n "$GITHUB_REPOSITORY"
+            test "$HEAD_REPO" = "$GITHUB_REPOSITORY"
+            ;;
           push|workflow_dispatch|schedule) ;;
           *) exit 2 ;;
         esac
