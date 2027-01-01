@@ -9,7 +9,7 @@ test("trusted PR gets one sticky comment and the next update edits it", async t 
   const dir = await mkdtemp(join(tmpdir(), "fs-action-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const file = join(dir,"result.json");
-  const result = {passed:false,invariants:[{name:"retry",passed:false,detail:"Expected 1, got 2"},{name:"fsk_keep-private",passed:true}],
+  const result = {passed:false,invariants:[{name:"retry",passed:false,detail:"Expected 1, got 2",layer:"fs_grade"},{name:"fsk_keep-private",passed:true}],
     receipts:[{receipt_url:"https://fetchsandbox.com/runs/demo?flow=run_abc"},{receipt_url:"https://other.invalid"}]};
   await writeFile(file, JSON.stringify(result));
   const stored = [];
@@ -23,7 +23,7 @@ test("trusted PR gets one sticky comment and the next update edits it", async t 
   await comment({github,context,file});
   assert.match(stored[0].body,/Result: Failed/);
   assert.match(stored[0].body, /\| Invariant \| Result \| Detail \|/);
-  assert.ok(stored[0].body.includes("| retry | Failed | Expected 1, got 2 |"));
+  assert.ok(stored[0].body.includes("| retry | Failed | Expected 1, got 2 | fs_grade |"));
   assert.doesNotMatch(stored[0].body,/fsk_keep-private|other\.invalid/);
   await writeFile(file, JSON.stringify({...result,passed:true,invariants:[{name:"retry",passed:true}]}));
   await comment({github,context,file});

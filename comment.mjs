@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 
+const layers = new Set(["app", "sql", "webhook", "fs_grade"]);
 const marker = "<!-- fetchsandbox-receipt -->";
 const safeName = name => {
   const text = String(name).slice(0, 100);
@@ -30,9 +31,9 @@ export async function comment({ github, context, file }) {
   if (!links.length) throw new Error("No signed-out receipt URL was returned");
   const body = [marker, "### FetchSandbox CI verification", "",
     `Result: ${result.setupFailure ? "Incomplete" : result.passed === true ? "Passed" : "Failed"}`, "",
-    "| Invariant | Result | Detail |", "| --- | --- | --- |",
+    "| Invariant | Result | Detail | Layer |", "| --- | --- | --- | --- |",
     ...(Array.isArray(result.invariants) ? result.invariants.slice(0, 100) : []).map(
-      item => `| ${safeName(item.name)} | ${item.passed === true ? "Passed" : "Failed"} | ${safeDetail(item.detail)} |`),
+      item => `| ${safeName(item.name)} | ${item.passed === true ? "Passed" : "Failed"} | ${safeDetail(item.detail)} | ${layers.has(item.layer) ? item.layer : ""} |`),
     "", ...links.map(url => `- [Signed-out proof receipt](${url})`)].join("\n");
   const params = { ...context.repo, issue_number: context.issue.number };
   const existing = await github.paginate(github.rest.issues.listComments, params);

@@ -5,8 +5,8 @@ branding:
   color: green
 inputs:
   api-key:
-    description: FetchSandbox account API key from a repository secret
-    required: true
+    description: FetchSandbox account API key from a repository secret. Required when using providers.
+    required: false
   config:
     description: Path to the FetchSandbox YAML config
     default: fetchsandbox.yml
@@ -15,7 +15,7 @@ inputs:
     default: app-verify
   cli-version:
     description: Exact FetchSandbox CLI version (major.minor.patch)
-    default: '0.6.0'
+    default: '0.6.1'
   fail-on-error:
     description: Fail the step on failed checks when true
     default: 'false'
@@ -45,18 +45,20 @@ runs:
         set -euo pipefail
         case "$GITHUB_EVENT_NAME" in
           pull_request)
-            test -n "$GITHUB_REPOSITORY"
-            test "$HEAD_REPO" = "$GITHUB_REPOSITORY"
+            test -n "$GITHUB_REPOSITORY" || exit 2
+            test "$HEAD_REPO" = "$GITHUB_REPOSITORY" || exit 2
             ;;
           push|workflow_dispatch|schedule) ;;
           *) exit 2 ;;
         esac
-        [[ "$CLI_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+        [[ "$CLI_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 2
         case "$MODE" in app-verify|agent-gate|both) ;; *) exit 2 ;; esac
         case "$STRICT" in true|false) ;; *) exit 2 ;; esac
         case "$COMMENT" in true|false) ;; *) exit 2 ;; esac
-        [[ "$FETCHSANDBOX_API_KEY" =~ ^fsk_[A-Za-z0-9_-]+$ ]]
-        echo "::add-mask::$FETCHSANDBOX_API_KEY"
+        if [[ -n "$FETCHSANDBOX_API_KEY" || "$MODE" != agent-gate ]]; then
+          [[ "$FETCHSANDBOX_API_KEY" =~ ^fsk_[A-Za-z0-9_-]+$ ]] || exit 2
+          echo "::add-mask::$FETCHSANDBOX_API_KEY"
+        fi
     - uses: actions/setup-node@v4
       with:
         node-version: '22'
@@ -80,7 +82,7 @@ runs:
         if [[ "$STRICT" == true ]]; then mode=(--strict); fi
         npx --yes "fetchsandbox@$CLI_VERSION" verify --config "$VERIFY_CONFIG" --mode "$MODE" "${mode[@]}" --json --github-summary >"$result" || exit_code=$?
         if [[ ! -s "$result" ]]; then printf '{"setupFailure":true,"passed":false,"receipts":[],"invariants":[]}\n' >"$result"; fi
-        node "$GITHUB_ACTION_PATH/read-result.mjs" "$result" "$exit_code" >>"$GITHUB_OUTPUT"
+        node "$GITHUB_ACTION_PATH/read-result.mjs" "$result" "$exit_code" "$MODE" >>"$GITHUB_OUTPUT"
     - name: Upsert PR receipt comment
       if: github.event_name == 'pull_request' && inputs.comment-pr == 'true' && steps.verify.outputs.receipt_url != ''
       uses: actions/github-script@v7
